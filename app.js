@@ -104,6 +104,7 @@ const state = {
   welcomePickerMonth: null,
   welcomeName: '',
   welcomeAccountType: null,
+  previewingSharedHome: false,
   welcomeCycleLength: 28,
   logPeriodSelectedDates: new Set(),
   logPeriodPickerYear: null,
@@ -1605,9 +1606,34 @@ function humanizeAuthError(err) {
   return map[code] || 'Something went wrong. Please try again.';
 }
 
+function renderSharedHomeExitButton() {
+  const btn = document.getElementById('btn-shared-logout');
+  if (state.previewingSharedHome) {
+    btn.innerHTML = '&#8592;';
+    btn.title = 'Back to Cycle';
+    btn.setAttribute('aria-label', 'Back to Cycle');
+  } else {
+    btn.innerHTML = '&#9881;';
+    btn.title = 'Log out';
+    btn.setAttribute('aria-label', 'Log out');
+  }
+}
+
 function showSharedHome() {
+  state.previewingSharedHome = false;
   document.getElementById('app').classList.add('hidden');
   document.getElementById('shared-home-shell').classList.remove('hidden');
+  renderSharedHomeExitButton();
+}
+
+// Lets a personal-dashboard user peek at the Shared Calendar Home shell
+// (same page a real shared account sees) without touching their own
+// accountType or logging them out — just a visibility toggle with a way back.
+function previewSharedHome() {
+  state.previewingSharedHome = true;
+  document.getElementById('app').classList.add('hidden');
+  document.getElementById('shared-home-shell').classList.remove('hidden');
+  renderSharedHomeExitButton();
 }
 
 function showPersonalApp() {
@@ -2163,6 +2189,11 @@ function init() {
   });
 
   // Meal diary modal
+  document.getElementById('menu-item-shared-home').addEventListener('click', () => {
+    document.getElementById('topbar-menu').classList.add('hidden');
+    previewSharedHome();
+  });
+
   document.getElementById('menu-item-meals').addEventListener('click', () => {
     document.getElementById('topbar-menu').classList.add('hidden');
     state.mealDiaryDate = toISO(new Date());
@@ -2492,7 +2523,11 @@ function init() {
     window.CycleAuth.logOut();
   });
   document.getElementById('btn-shared-logout').addEventListener('click', () => {
-    window.CycleAuth.logOut();
+    if (state.previewingSharedHome) {
+      showPersonalApp();
+    } else {
+      window.CycleAuth.logOut();
+    }
   });
 
   // Welcome wizard: period days
