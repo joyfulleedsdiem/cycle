@@ -400,26 +400,6 @@ function getCycleInfo(dateISO) {
   };
 }
 
-// ---------- Rendering: legend & phase mode ----------
-
-function renderLegend() {
-  const legend = document.getElementById('legend');
-  const mode = state.data.settings.phaseMode;
-  const phases = mode === 'period' ? ['menstrual'] : ['menstrual', 'follicular', 'ovulatory', 'luteal'];
-  legend.innerHTML = phases.map(p => `
-    <span class="legend-item">
-      <span class="legend-swatch" style="background:${getPhaseColorHex(p)}"></span>
-      ${PHASE_INFO[p].label}
-    </span>
-  `).join('');
-}
-
-function renderPhaseModeToggle() {
-  document.querySelectorAll('#phase-mode-toggle .mode-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.mode === state.data.settings.phaseMode);
-  });
-}
-
 const CALENDAR_MODE_NEXT_LABEL = { squares: 'Week view', accordion: 'Month view' };
 
 function updateCalendarMode() {
@@ -528,7 +508,6 @@ function renderSquares() {
   const startWeekday = firstOfMonth.getDay();
   const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
   const todayISO = toISO(new Date());
-  const phaseMode = state.data.settings.phaseMode;
 
   for (let i = 0; i < startWeekday; i++) {
     const cell = document.createElement('div');
@@ -539,14 +518,12 @@ function renderSquares() {
   for (let day = 1; day <= daysInMonth; day++) {
     const dateObj = new Date(viewYear, viewMonth, day);
     const iso = toISO(dateObj);
-    const info = getCycleInfo(iso);
 
     const cell = document.createElement('button');
     cell.type = 'button';
     cell.className = 'square-cell';
     cell.setAttribute('aria-label', dateObj.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }));
     if (iso === todayISO) cell.classList.add('today');
-    applyPhaseClasses(cell, info, phaseMode);
 
     const num = document.createElement('span');
     num.className = 'square-num';
@@ -599,14 +576,12 @@ function renderAccordion() {
   const list = document.getElementById('accordion-list');
   list.innerHTML = '';
   const todayISO = toISO(new Date());
-  const phaseMode = state.data.settings.phaseMode;
   const weekDays = [];
 
   for (let i = 0; i < 7; i++) {
     const dateObj = addDays(weekStart, i);
     const iso = toISO(dateObj);
     weekDays.push(iso);
-    const info = getCycleInfo(iso);
     const isToday = iso === todayISO;
     const dayEvents = getEventsForDate(iso).sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'));
 
@@ -614,7 +589,6 @@ function renderAccordion() {
     row.type = 'button';
     row.className = 'accordion-row' + (isToday ? ' expanded' : '');
     row.dataset.iso = iso;
-    applyPhaseClasses(row, info, phaseMode);
 
     const head = document.createElement('div');
     head.className = 'accordion-row-head';
@@ -623,15 +597,6 @@ function renderAccordion() {
       <span class="accordion-day-date">${dateObj.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>
     `;
     row.appendChild(head);
-
-    if (isToday) {
-      const phaseData = PHASE_INFO[info.phase];
-      const phaseLine = document.createElement('p');
-      phaseLine.className = 'accordion-phase';
-      phaseLine.style.color = getPhaseColorHex(info.phase);
-      phaseLine.innerHTML = `<span class="dot"></span>${phaseData.label}`;
-      row.appendChild(phaseLine);
-    }
 
     if (dayEvents.length) {
       const itemsList = document.createElement('div');
@@ -1093,9 +1058,6 @@ function openDayModal(iso) {
 
   resetEventForm();
 
-  const periodBtn = document.getElementById('btn-toggle-period-day');
-  periodBtn.textContent = info.isPeriodDay ? 'Remove period logged on this day' : 'Mark period start on this day';
-
   showModal('modal-day');
   renderDayTimeline(iso);
 }
@@ -1358,35 +1320,85 @@ function renderAllColorSwatches() {
 
 // ---------- Cycle wheel ----------
 
-function polarPoint(cx, cy, r, angleDeg) {
-  const angleRad = (angleDeg - 90) * Math.PI / 180;
-  return { x: cx + r * Math.cos(angleRad), y: cy + r * Math.sin(angleRad) };
+// Smooth curve through an ordered list of {x,y} points (Catmull-Rom,
+// converted to cubic beziers) — passes through every point given, unlike an
+// approximating spline, so it stays accurate at exact day markers.
+function smoothPathThroughPoints(points) {
+  if (points.length < 2) return '';
+  let d = `M ${points[0].x} ${points[0].y}`;
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[i - 1] || points[i];
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    const p3 = points[i + 2] || p2;
+    const cp1x = p1.x + (p2.x - p0.x) / 6;
+    const cp1y = p1.y + (p2.y - p0.y) / 6;
+    const cp2x = p2.x - (p3.x - p1.x) / 6;
+    const cp2y = p2.y - (p3.y - p1.y) / 6;
+    d += ` C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${p2.x} ${p2.y}`;
+  }
+  return d;
 }
 
-function renderCycleMiniCalendar() {
-  document.getElementById('cyclecal-label').textContent = formatMonthLabel(state.cycleCalYear, state.cycleCalMonth);
-  renderDatePickerGrid(document.getElementById('cyclecal-grid'), state.cycleCalYear, state.cycleCalMonth, {
-    isSelected: () => false,
-    onDayClick: (iso) => {
-      hideModal('modal-cycle');
-      openDayModal(iso);
+function phaseForCycleDay(day, info) {
+  if (day <= info.periodLength) return 'menstrual';
+  if (day < info.ovulatoryStart) return 'follicular';
+  if (day <= info.ovulatoryEnd) return 'ovulatory';
+  return 'luteal';
+}
+
+// A purely illustrative "energy" curve shaped by the same phase boundaries
+// used everywhere else (no real hormone data) — low through menstrual,
+// rising through follicular, peaking at ovulation, easing down through
+// luteal. One key point per phase transition, smoothstep-eased between them.
+function computeDailyEnergyLevels(info) {
+  const L = info.effectiveCycleLength;
+  const peakDay = Math.round((info.ovulatoryStart + info.ovulatoryEnd) / 2);
+  const lutealMidDay = info.ovulatoryEnd + Math.round((L - info.ovulatoryEnd) / 2);
+
+  const rawAnchors = [
+    { day: 1, level: 38 },
+    { day: Math.max(1, info.periodLength), level: 20 },
+    { day: Math.max(info.periodLength + 1, info.ovulatoryStart - 1), level: 52 },
+    { day: clamp(peakDay, info.ovulatoryStart, info.ovulatoryEnd), level: 96 },
+    { day: Math.min(L, info.ovulatoryEnd + 1), level: 70 },
+    { day: Math.min(L, lutealMidDay), level: 48 },
+    { day: L, level: 28 }
+  ];
+  const anchors = [];
+  for (const a of rawAnchors) {
+    if (!anchors.length || a.day > anchors[anchors.length - 1].day) anchors.push(a);
+  }
+  if (anchors[anchors.length - 1].day < L) anchors.push({ day: L, level: 28 });
+
+  const levels = [];
+  for (let day = 1; day <= L; day++) {
+    let segIdx = 0;
+    while (segIdx < anchors.length - 2 && day > anchors[segIdx + 1].day) segIdx++;
+    const a = anchors[segIdx];
+    const b = anchors[segIdx + 1] || a;
+    let level = a.level;
+    if (a.day !== b.day) {
+      const t = clamp((day - a.day) / (b.day - a.day), 0, 1);
+      const tSmooth = t * t * (3 - 2 * t);
+      level = a.level + (b.level - a.level) * tSmooth;
     }
-  });
+    levels.push(level);
+  }
+  return levels;
 }
 
-function renderCycleWheel() {
+// Interactive animated line chart: the curve is purely illustrative (shape
+// follows phase boundaries, not real hormone measurements), but every point
+// on it maps to a real cycle day — tapping anywhere scrubs the caption below
+// to that day's phase, and it draws itself in on open.
+function renderCycleLineChart() {
   const today = new Date();
   const todayISO = toISO(today);
   const info = getCycleInfo(todayISO);
-  const svg = document.getElementById('cycle-wheel');
-  const cx = 100, cy = 100, r = 80, dotRadius = 3.6;
-  const circumference = 2 * Math.PI * r;
-  const numDots = Math.max(24, Math.round(circumference / 9));
+  const svg = document.getElementById('cycle-linechart');
   const headline = document.getElementById('next-period-headline');
 
-  document.getElementById('wheel-day').textContent = info.cycleDay ? `Day ${info.cycleDay}` : '—';
-  document.getElementById('wheel-phase').textContent = PHASE_INFO[info.phase].label;
-  document.getElementById('cycle-blurb').textContent = PHASE_INFO[info.phase].blurb;
   document.getElementById('stat-cycle-length').textContent = `${getAvgCycleLength()} days`;
   document.getElementById('stat-period-length').textContent = `${getAvgPeriodLength()} days`;
 
@@ -1395,51 +1407,110 @@ function renderCycleWheel() {
   renderCycleMiniCalendar();
 
   if (info.phase === 'unknown') {
-    let dots = '';
-    for (let i = 0; i < numDots; i++) {
-      const p = polarPoint(cx, cy, r, (i / numDots) * 360);
-      dots += `<circle cx="${p.x}" cy="${p.y}" r="${dotRadius}" fill="var(--border)" />`;
-    }
-    svg.innerHTML = dots;
+    svg.innerHTML = '';
+    document.getElementById('linechart-day').textContent = '—';
+    document.getElementById('linechart-phase').textContent = '';
+    document.getElementById('cycle-blurb').textContent = PHASE_INFO.unknown.blurb;
     headline.textContent = 'Log a period to see predictions';
     return;
   }
 
+  const L = info.effectiveCycleLength;
+  const levels = computeDailyEnergyLevels(info);
+
+  const width = 300, height = 140, marginX = 10, marginTop = 16, marginBottom = 14;
+  const chartH = height - marginTop - marginBottom;
+  const xScale = (day) => marginX + (L === 1 ? 0 : ((day - 1) / (L - 1)) * (width - marginX * 2));
+  const yScale = (level) => marginTop + chartH - (level / 100) * chartH;
+
+  const points = levels.map((level, i) => ({ x: xScale(i + 1), y: yScale(level) }));
+  const pathD = smoothPathThroughPoints(points);
+
   const segments = [
-    { phase: 'menstrual', days: info.periodLength },
-    { phase: 'follicular', days: info.ovulatoryStart - info.periodLength - 1 },
-    { phase: 'ovulatory', days: info.ovulatoryEnd - info.ovulatoryStart + 1 },
-    { phase: 'luteal', days: info.effectiveCycleLength - info.ovulatoryEnd }
-  ];
+    { phase: 'menstrual', from: 1, to: info.periodLength },
+    { phase: 'follicular', from: info.periodLength + 1, to: info.ovulatoryStart - 1 },
+    { phase: 'ovulatory', from: info.ovulatoryStart, to: info.ovulatoryEnd },
+    { phase: 'luteal', from: info.ovulatoryEnd + 1, to: L }
+  ].filter(seg => seg.to >= seg.from);
 
-  function phaseAtDay(dayFrac) {
-    let cum = 0;
-    for (const seg of segments) {
-      cum += seg.days;
-      if (dayFrac < cum) return seg.phase;
+  const bandsHtml = segments.map(seg => {
+    const x1 = xScale(seg.from) - (seg.from === 1 ? marginX : 2);
+    const x2 = xScale(seg.to) + (seg.to === L ? marginX : 2);
+    return `<rect x="${x1}" y="${marginTop}" width="${Math.max(0, x2 - x1)}" height="${chartH}" fill="${getPhaseColorHex(seg.phase)}" opacity="0.14" />`;
+  }).join('');
+
+  const todayPoint = points[clamp(info.cycleDay, 1, L) - 1];
+
+  svg.innerHTML = `
+    ${bandsHtml}
+    <path id="linechart-path" d="${pathD}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+    <line x1="${todayPoint.x}" y1="${marginTop}" x2="${todayPoint.x}" y2="${marginTop + chartH}" stroke="var(--text-faint)" stroke-width="1" stroke-dasharray="3,3" />
+    <circle id="linechart-scrub-dot" cx="${todayPoint.x}" cy="${todayPoint.y}" r="5" fill="var(--surface-solid)" stroke-width="2.5" />
+  `;
+
+  const path = document.getElementById('linechart-path');
+  const pathLen = path.getTotalLength();
+  path.style.strokeDasharray = `${pathLen}`;
+  path.style.strokeDashoffset = `${pathLen}`;
+  // Force a reflow so the browser registers the starting offset before the
+  // transition below kicks in, otherwise it jumps straight to the end state.
+  path.getBoundingClientRect();
+  path.style.transition = 'stroke-dashoffset 1.1s cubic-bezier(0.22, 0.8, 0.2, 1)';
+  requestAnimationFrame(() => { path.style.strokeDashoffset = '0'; });
+
+  function updateCaption(day) {
+    const d = clamp(day, 1, L);
+    const phase = phaseForCycleDay(d, info);
+    document.getElementById('linechart-day').textContent = d === info.cycleDay ? 'Today' : `Day ${d}`;
+    document.getElementById('linechart-phase').textContent = PHASE_INFO[phase].label;
+    document.getElementById('cycle-blurb').textContent = PHASE_INFO[phase].blurb;
+    const dot = document.getElementById('linechart-scrub-dot');
+    const pt = points[d - 1];
+    if (dot && pt) {
+      dot.setAttribute('cx', pt.x);
+      dot.setAttribute('cy', pt.y);
+      dot.setAttribute('stroke', getPhaseColorHex(phase));
     }
-    return segments[segments.length - 1].phase;
   }
+  updateCaption(info.cycleDay);
 
-  let dots = '';
-  for (let i = 0; i < numDots; i++) {
-    const dayFrac = (i / numDots) * info.effectiveCycleLength;
-    const phase = phaseAtDay(dayFrac);
-    const p = polarPoint(cx, cy, r, (i / numDots) * 360);
-    dots += `<circle cx="${p.x}" cy="${p.y}" r="${dotRadius}" fill="${getPhaseColorHex(phase)}" />`;
+  function handlePointer(evt) {
+    const rect = svg.getBoundingClientRect();
+    if (!rect.width) return;
+    const clientX = evt.touches ? evt.touches[0].clientX : evt.clientX;
+    const svgX = ((clientX - rect.left) / rect.width) * width;
+    const day = clamp(Math.round(((svgX - marginX) / (width - marginX * 2)) * (L - 1)) + 1, 1, L);
+    updateCaption(day);
   }
-
-  const markerAngle = ((info.cycleDay - 0.5) / info.effectiveCycleLength) * 360;
-  const markerPoint = polarPoint(cx, cy, r, markerAngle);
-  const marker = `<circle cx="${markerPoint.x}" cy="${markerPoint.y}" r="7" fill="var(--surface-solid)" stroke="${getPhaseColorHex(info.phase)}" stroke-width="3" />`;
-
-  svg.innerHTML = dots + marker;
+  svg.onclick = handlePointer;
+  svg.ontouchstart = handlePointer;
 
   const daysAway = diffDays(fromISO(info.nextPeriodDate), fromISO(todayISO));
   if (daysAway > 1) headline.textContent = `Period in ${daysAway} days`;
   else if (daysAway === 1) headline.textContent = 'Period in 1 day';
   else if (daysAway === 0) headline.textContent = 'Period due today';
   else headline.textContent = 'Period may have started';
+}
+
+// Tapping a day here is always about period logging (this calendar lives
+// entirely under My Cycle) — tapping inside an already-logged period opens
+// it for editing, tapping anywhere else starts a new period anchored there.
+function renderCycleMiniCalendar() {
+  document.getElementById('cyclecal-label').textContent = formatMonthLabel(state.cycleCalYear, state.cycleCalMonth);
+  renderDatePickerGrid(document.getElementById('cyclecal-grid'), state.cycleCalYear, state.cycleCalMonth, {
+    isSelected: () => false,
+    onDayClick: (iso) => {
+      const match = getSortedPeriods().find(p => {
+        const length = p.length || getAvgPeriodLength();
+        const end = toISO(addDays(p.startDate, length - 1));
+        return iso >= p.start && iso <= end;
+      });
+      state.logPeriodReturnToSettings = false;
+      state.logPeriodReturnToCycle = true;
+      hideModal('modal-cycle');
+      openLogPeriodModal(match || null, match ? undefined : iso);
+    }
+  });
 }
 
 // ---------- Settings ----------
@@ -1526,20 +1597,26 @@ function renderLogPeriodSummary() {
   summary.textContent = `${dates.length} day${dates.length === 1 ? '' : 's'} selected (${range})`;
 }
 
-function openLogPeriodModal(period) {
+// Flo-style logging: starting a new period pre-selects the whole predicted
+// window (today/anchor day plus the average period length) instead of a
+// single day, so day one just needs confirming/trimming rather than tapping
+// one by one. Editing an existing period still starts from its real length.
+function openLogPeriodModal(period, anchorISO) {
   const heading = document.getElementById('log-period-heading');
   const editActions = document.getElementById('log-period-edit-actions');
 
   if (period) {
     state.editingPeriodId = period.id;
-    const length = period.length || 1;
+    const length = period.length || getAvgPeriodLength();
     const startDate = fromISO(period.start);
     state.logPeriodSelectedDates = new Set(Array.from({ length }, (_, i) => toISO(addDays(startDate, i))));
     heading.textContent = 'Edit period';
     editActions.classList.remove('hidden');
   } else {
     state.editingPeriodId = null;
-    state.logPeriodSelectedDates = new Set([toISO(new Date())]);
+    const predictedLength = getAvgPeriodLength();
+    const startDate = fromISO(anchorISO || toISO(new Date()));
+    state.logPeriodSelectedDates = new Set(Array.from({ length: predictedLength }, (_, i) => toISO(addDays(startDate, i))));
     heading.textContent = 'Log a period';
     editActions.classList.add('hidden');
   }
@@ -1561,7 +1638,7 @@ function closeLogPeriodModal() {
     showModal('modal-settings');
   } else if (state.logPeriodReturnToCycle) {
     state.logPeriodReturnToCycle = false;
-    renderCycleWheel();
+    renderCycleLineChart();
     showModal('modal-cycle');
   }
 }
@@ -2143,22 +2220,6 @@ function removePeriod(id) {
   renderSettings();
 }
 
-function togglePeriodOnDay(iso) {
-  const info = getCycleInfo(iso);
-  if (info.isPeriodDay) {
-    const periods = getSortedPeriods();
-    const match = periods.find(p => p.start === iso);
-    if (match) {
-      removePeriod(match.id);
-    } else {
-      alert("This day is part of an estimated period window, not a day you logged directly. Open Settings to edit your period history.");
-    }
-  } else {
-    logPeriod(iso, null);
-  }
-  openDayModal(iso);
-}
-
 // ---------- Data export/import ----------
 
 function exportData() {
@@ -2191,8 +2252,6 @@ function importData(file) {
 // ---------- Init / wiring ----------
 
 function renderAll() {
-  renderLegend();
-  renderPhaseModeToggle();
   updateCalendarMode();
   renderMonth();
   renderHomeScreen();
@@ -2286,17 +2345,6 @@ function init() {
   document.getElementById('btn-today').addEventListener('click', () => {
     state.viewYear = today.getFullYear();
     state.viewMonth = today.getMonth();
-    renderMonth();
-  });
-
-  // Phase mode toggle
-  document.getElementById('phase-mode-toggle').addEventListener('click', (e) => {
-    const btn = e.target.closest('.mode-btn');
-    if (!btn) return;
-    state.data.settings.phaseMode = btn.dataset.mode;
-    saveData();
-    renderPhaseModeToggle();
-    renderLegend();
     renderMonth();
   });
 
@@ -2450,10 +2498,6 @@ function init() {
     renderEventColorSwatches();
   });
 
-  document.getElementById('btn-toggle-period-day').addEventListener('click', () => {
-    togglePeriodOnDay(state.activeDayISO);
-  });
-
   // Calendar view cycle: dots -> squares -> accordion -> dots
   document.getElementById('btn-expand-view').addEventListener('click', () => {
     const order = ['squares', 'accordion'];
@@ -2534,12 +2578,12 @@ function init() {
   // Cycle modal
   document.getElementById('menu-item-cycle').addEventListener('click', () => {
     document.getElementById('topbar-menu').classList.add('hidden');
-    renderCycleWheel();
+    renderCycleLineChart();
     showModal('modal-cycle');
   });
   document.getElementById('btn-cycle-log-today').addEventListener('click', () => {
     logPeriod(toISO(new Date()), null);
-    renderCycleWheel();
+    renderCycleLineChart();
     renderSettings();
   });
   document.getElementById('btn-cycle-open-settings').addEventListener('click', () => {
@@ -2841,7 +2885,6 @@ function init() {
     applyAccentColor();
     renderAllColorSwatches();
     renderMonth();
-    renderLegend();
   });
 
   document.getElementById('welcome-color-swatches').addEventListener('click', (e) => {

@@ -1009,12 +1009,6 @@ body {
   max-width: 100%;
 }
 
-.square-cell.is-period { background: color-mix(in srgb, var(--accent) 20%, var(--bg-1)); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
-.square-cell.is-period.is-predicted { background: var(--bg-1); border: 1.5px dashed var(--accent); }
-.square-cell.is-follicular { background: color-mix(in srgb, var(--phase-follicular) 20%, var(--bg-1)); }
-.square-cell.is-ovulatory { background: color-mix(in srgb, var(--phase-ovulatory) 20%, var(--bg-1)); }
-.square-cell.is-luteal { background: color-mix(in srgb, var(--phase-luteal) 20%, var(--bg-1)); }
-
 /* Accordion view */
 
 .accordion-list {
@@ -1135,29 +1129,6 @@ body {
   justify-content: center;
   white-space: nowrap;
   pointer-events: none;
-}
-
-.legend {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px;
-  margin: 12px 0 4px;
-  font-size: 0.72rem;
-  color: var(--text-muted);
-}
-
-.legend-item {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.legend-swatch {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  display: inline-block;
 }
 
 /* Brain */
@@ -1634,7 +1605,7 @@ select {
   box-shadow: 0 0 0 2px var(--surface-solid);
 }
 
-/* Cycle wheel */
+/* Cycle line chart */
 
 .next-period-headline {
   text-align: center;
@@ -1646,43 +1617,38 @@ select {
   color: var(--accent);
 }
 
-.wheel-wrap {
-  position: relative;
-  width: 200px;
-  height: 200px;
-  margin: 8px auto 14px;
-}
-
-#cycle-wheel {
+.linechart-wrap {
   width: 100%;
-  height: 100%;
+  margin: 8px auto 2px;
+  cursor: pointer;
 }
 
-.wheel-center {
-  position: absolute;
-  inset: 0;
+#cycle-linechart {
+  width: 100%;
+  height: 130px;
+  display: block;
+}
+
+.linechart-caption {
   display: flex;
-  flex-direction: column;
-  align-items: center;
   justify-content: center;
-  text-align: center;
-  pointer-events: none;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 10px;
 }
 
-.wheel-center #wheel-day {
+.linechart-caption #linechart-day {
   font-family: var(--serif);
   font-weight: 700;
   letter-spacing: -0.01em;
-  font-size: 2.2rem;
-  line-height: 1;
+  font-size: 1.3rem;
 }
 
-.wheel-center #wheel-phase {
-  font-size: 0.72rem;
-  letter-spacing: 0.08em;
+.linechart-caption #linechart-phase {
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-muted);
-  margin-top: 4px;
 }
 
 .stat-row {

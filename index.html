@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Hanken+Grotesk:wght@400;500;600;700&display=swap" />
-  <link rel="stylesheet" href="styles.css?v=19" />
+  <link rel="stylesheet" href="styles.css?v=20" />
 </head>
 <body>
   <div id="app">
@@ -103,11 +103,6 @@
         </nav>
       </div>
 
-      <div class="phase-mode-toggle" id="phase-mode-toggle">
-        <button data-mode="period" class="mode-btn">Period only</button>
-        <button data-mode="all" class="mode-btn">All phases</button>
-      </div>
-
       <div id="squares-grid-wrap">
         <div class="weekday-row">
           <span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span>
@@ -119,7 +114,6 @@
         <div id="accordion-list" class="accordion-list"></div>
       </div>
 
-      <div class="legend" id="legend"></div>
     </section>
 
     <footer class="disclaimer">
@@ -386,10 +380,6 @@
           <button type="button" id="btn-cancel-edit-event" class="btn btn-ghost">Cancel edit</button>
         </div>
       </div>
-
-      <div class="modal-section">
-        <button id="btn-toggle-period-day" class="btn btn-ghost"></button>
-      </div>
     </div>
   </div>
 
@@ -429,12 +419,12 @@
 
       <div id="next-period-headline" class="next-period-headline"></div>
 
-      <div class="wheel-wrap">
-        <svg id="cycle-wheel" viewBox="0 0 200 200"></svg>
-        <div class="wheel-center">
-          <span id="wheel-day"></span>
-          <span id="wheel-phase"></span>
-        </div>
+      <div class="linechart-wrap">
+        <svg id="cycle-linechart" viewBox="0 0 300 140" preserveAspectRatio="none"></svg>
+      </div>
+      <div class="linechart-caption">
+        <span id="linechart-day"></span>
+        <span id="linechart-phase"></span>
       </div>
 
       <p id="cycle-blurb" class="hint" style="text-align:center;"></p>
@@ -728,6 +718,6 @@
   </div>
 
   <script type="module" src="firebase.js?v=1"></script>
-  <script src="app.js?v=33"></script>
+  <script src="app.js?v=34"></script>
 </body>
 </html>
