@@ -54,5 +54,18 @@ window.CycleAuth = {
   },
   async deleteUserDoc(uid) {
     await deleteDoc(doc(db, "users", uid));
+  },
+  async getAccessRequest(uid) {
+    const snap = await getDoc(doc(db, "accessRequests", uid));
+    return snap.exists() ? snap.data() : null;
+  },
+  async createAccessRequest(uid, email, name) {
+    await setDoc(doc(db, "accessRequests", uid), {
+      uid,
+      email: email || '',
+      name: name || '',
+      status: 'pending',
+      requestedAt: new Date().toISOString()
+    });
   }
 };

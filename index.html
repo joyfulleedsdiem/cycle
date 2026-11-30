@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Hanken+Grotesk:wght@400;500;600;700&display=swap" />
-  <link rel="stylesheet" href="styles.css?v=16" />
+  <link rel="stylesheet" href="styles.css?v=17" />
 </head>
 <body>
   <div id="app">
@@ -148,6 +148,17 @@
        <ul id="shopping-list" class="bullet-list hidden"></ul>
      </div>
    </div>
+  </div>
+
+  <!-- Shared Calendar Home: minimal placeholder shell for shared-type accounts. -->
+  <div id="shared-home-shell" class="hidden">
+    <header class="home-topbar">
+      <span class="wordmark">cycle.</span>
+      <button id="btn-shared-logout" class="icon-chip" title="Log out" aria-label="Log out">&#9881;</button>
+    </header>
+    <p class="greet-eyebrow">Shared Calendar Home</p>
+    <h1 class="greet-date">Your groups</h1>
+    <p class="hint">Creating and joining groups is coming very soon &mdash; check back shortly.</p>
   </div>
 
   <!-- Day detail modal -->
@@ -463,6 +474,20 @@
         </form>
       </div>
 
+      <div id="welcome-step-dashboard-choice" class="welcome-step hidden">
+        <h2>How will you use Cycle?</h2>
+        <button type="button" class="btn btn-accent btn-block" id="btn-choice-personal">Personal Dashboard</button>
+        <p class="hint" style="margin:-4px 0 14px;">Cycle tracking, meal diary, patterns &mdash; just for you. Needs approval, so it may take a little time to unlock.</p>
+        <button type="button" class="btn btn-ghost btn-block" id="btn-choice-shared">Shared Calendar Home</button>
+        <p class="hint" style="margin:-4px 0 0;">Shared group calendars, Brain, and shopping lists &mdash; open to everyone, no approval needed.</p>
+      </div>
+
+      <div id="welcome-step-pending" class="welcome-step hidden">
+        <h2 id="pending-heading">Request submitted</h2>
+        <p class="hint" id="pending-text"></p>
+        <button type="button" class="btn btn-ghost btn-block" id="btn-pending-logout">Log out</button>
+      </div>
+
       <div id="welcome-step-period" class="welcome-step hidden">
         <h2>When was your last period?</h2>
         <p class="hint">Tap the first day &mdash; we'll guess 5 days from there. Tap any day to add or remove it.</p>
@@ -533,6 +558,6 @@
   </div>
 
   <script type="module" src="firebase.js?v=1"></script>
-  <script src="app.js?v=29"></script>
+  <script src="app.js?v=30"></script>
 </body>
 </html>

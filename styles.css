@@ -52,6 +52,12 @@ body {
   padding: 18px 16px 140px;
 }
 
+#shared-home-shell {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 18px 16px 40px;
+}
+
 /* Brain drawer */
 
 .brain-drawer-scrim {

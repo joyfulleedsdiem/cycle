@@ -7,6 +7,7 @@ const COLOR_PRESETS = ['#c1567b', '#b23a6b', '#e08a6f', '#a97ca5', '#7c9473'];
 function defaultData() {
   return {
     onboarded: false,
+    accountType: null, // null (legacy/grandfathered) | 'personal' | 'shared'
     profile: { name: '' },
     periods: [],       // [{id, start: 'YYYY-MM-DD', length: number|null}]
     eventRecords: [],   // [{id, title, time: 'HH:MM'|null, startDate, endDate: 'YYYY-MM-DD', recurrence: null|{freq:'daily'|'weekly'|'biweekly', until:'YYYY-MM-DD'}, color: null|'#hex'}]
@@ -102,6 +103,7 @@ const state = {
   welcomePickerYear: null,
   welcomePickerMonth: null,
   welcomeName: '',
+  welcomeAccountType: null,
   welcomeCycleLength: 28,
   logPeriodSelectedDates: new Set(),
   logPeriodPickerYear: null,
@@ -1603,10 +1605,37 @@ function humanizeAuthError(err) {
   return map[code] || 'Something went wrong. Please try again.';
 }
 
+function showSharedHome() {
+  document.getElementById('app').classList.add('hidden');
+  document.getElementById('shared-home-shell').classList.remove('hidden');
+}
+
+function showPersonalApp() {
+  document.getElementById('shared-home-shell').classList.add('hidden');
+  document.getElementById('app').classList.remove('hidden');
+}
+
+function showPendingScreen(kind) {
+  showPersonalApp();
+  const heading = document.getElementById('pending-heading');
+  const text = document.getElementById('pending-text');
+  if (kind === 'denied') {
+    heading.textContent = 'Access request declined';
+    text.textContent = "Your Personal Dashboard request wasn't approved. You're welcome to use Shared Calendar Home instead.";
+  } else {
+    heading.textContent = 'Request submitted';
+    text.textContent = "Your Personal Dashboard access is waiting for approval. Check back soon — you'll get in as soon as it's approved.";
+  }
+  showWelcomeStep('welcome-step-pending');
+  showModal('modal-onboarding');
+}
+
 // Shared finish step for both email/password signup and Google sign-up:
 // awaits the auth call, then builds the new account's data from whatever
 // was collected earlier in the wizard (name, period days, cycle length,
 // accent colour) and saves it as that user's very first cloud record.
+// A 'shared' account skips all of that cycle-specific data entirely and
+// lands on the Shared Calendar Home shell instead of the main app.
 async function finishAccountCreation(authAction, errorElId) {
   const errorEl = document.getElementById(errorElId);
   errorEl.textContent = '';
@@ -1615,20 +1644,31 @@ async function finishAccountCreation(authAction, errorElId) {
     const cred = await authAction();
     const newData = defaultData();
     newData.onboarded = true;
+    newData.accountType = state.welcomeAccountType || 'personal';
     newData.profile.name = state.welcomeName;
-    const dates = [...state.welcomePeriodDates].sort();
-    if (dates.length) {
-      newData.periods.push({ id: uid(), start: dates[0], length: dates.length });
+
+    if (newData.accountType === 'personal') {
+      const dates = [...state.welcomePeriodDates].sort();
+      if (dates.length) {
+        newData.periods.push({ id: uid(), start: dates[0], length: dates.length });
+      }
+      newData.settings.cycleLengthOverride = (state.welcomeCycleLength && state.welcomeCycleLength !== 28) ? state.welcomeCycleLength : null;
+      newData.settings.accentColor = state.data.settings.accentColor;
     }
-    newData.settings.cycleLengthOverride = (state.welcomeCycleLength && state.welcomeCycleLength !== 28) ? state.welcomeCycleLength : null;
-    newData.settings.accentColor = state.data.settings.accentColor;
+
     state.user = cred.user;
     state.data = newData;
     saveData();
-    hideLoading();
-    hideModal('modal-onboarding');
-    applyAccentColor();
-    renderAll();
+
+    if (newData.accountType === 'personal') {
+      await window.CycleAuth.createAccessRequest(cred.user.uid, cred.user.email || '', newData.profile.name);
+      hideLoading();
+      showPendingScreen('pending');
+    } else {
+      hideLoading();
+      hideModal('modal-onboarding');
+      showSharedHome();
+    }
   } catch (err) {
     hideLoading();
     errorEl.textContent = humanizeAuthError(err);
@@ -1739,6 +1779,30 @@ function init() {
       } catch (err) {
         console.error('Failed to load cloud data', err);
       }
+
+      if (state.data.accountType === 'shared') {
+        hideModal('modal-onboarding');
+        hideLoading();
+        showSharedHome();
+        return;
+      }
+
+      if (state.data.accountType === 'personal') {
+        let reqStatus = 'pending'; // fail closed: only an explicit 'approved' lets them in
+        try {
+          const req = await window.CycleAuth.getAccessRequest(user.uid);
+          if (req) reqStatus = req.status;
+        } catch (err) {
+          console.error('Failed to check access request', err);
+        }
+        if (reqStatus !== 'approved') {
+          hideLoading();
+          showPendingScreen(reqStatus === 'denied' ? 'denied' : 'pending');
+          return;
+        }
+      }
+
+      showPersonalApp();
       hideModal('modal-onboarding');
       applyAccentColor();
       renderAll();
@@ -1746,6 +1810,7 @@ function init() {
       hideLoading();
     } else {
       state.user = null;
+      showPersonalApp();
       hideLoading();
       showModal('modal-onboarding');
       showWelcomeStep('welcome-step-landing');
@@ -2411,7 +2476,23 @@ function init() {
   document.getElementById('welcome-name-form').addEventListener('submit', (e) => {
     e.preventDefault();
     state.welcomeName = document.getElementById('welcome-name-input').value.trim();
+    showWelcomeStep('welcome-step-dashboard-choice');
+  });
+
+  // Welcome wizard: Personal Dashboard vs Shared Calendar Home
+  document.getElementById('btn-choice-personal').addEventListener('click', () => {
+    state.welcomeAccountType = 'personal';
     showWelcomeStep('welcome-step-period');
+  });
+  document.getElementById('btn-choice-shared').addEventListener('click', () => {
+    state.welcomeAccountType = 'shared';
+    showWelcomeStep('welcome-step-account');
+  });
+  document.getElementById('btn-pending-logout').addEventListener('click', () => {
+    window.CycleAuth.logOut();
+  });
+  document.getElementById('btn-shared-logout').addEventListener('click', () => {
+    window.CycleAuth.logOut();
   });
 
   // Welcome wizard: period days
