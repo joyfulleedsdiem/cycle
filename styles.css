@@ -58,6 +58,168 @@ body {
   padding: 18px 16px 40px;
 }
 
+/* Groups dashboard */
+
+.groups-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 22px 0 18px;
+}
+
+.group-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 14px 16px;
+  cursor: pointer;
+  text-align: left;
+  font-family: var(--sans);
+  color: var(--text);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.04);
+}
+
+.group-card-name {
+  flex: 1;
+  font-weight: 700;
+  font-size: 1rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shared-home-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Member avatars (group card + group calendar topbar) */
+
+.group-member-avatars {
+  display: flex;
+}
+
+.member-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #fff;
+  border: 2px solid var(--surface);
+  flex-shrink: 0;
+}
+
+.member-avatar + .member-avatar {
+  margin-left: -8px;
+}
+
+/* Group calendar screen */
+
+#group-view-shell {
+  position: relative;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 18px 16px 40px;
+  min-height: 100vh;
+}
+
+.group-view-bg {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  opacity: 0.16;
+  background-size: cover;
+  background-position: center;
+}
+
+.group-topbar .wordmark {
+  font-size: 1.1rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.fab-add {
+  position: fixed;
+  right: 20px;
+  bottom: calc(26px + env(safe-area-inset-bottom, 0px));
+  width: 52px;
+  height: 52px;
+  border-radius: 999px;
+  border: none;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 1.6rem;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
+}
+
+/* Group settings modal */
+
+.invite-link-row {
+  display: flex;
+  gap: 8px;
+}
+
+.invite-link-row input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 10px;
+  background: var(--bg-1);
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.group-members-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.group-member-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.9rem;
+}
+
+.group-photo-label {
+  display: block;
+  margin-top: 10px;
+  cursor: pointer;
+}
+
+.gradient-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.gradient-swatch {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 2px solid transparent;
+  cursor: pointer;
+  padding: 0;
+}
+
+.gradient-swatch.selected {
+  border-color: var(--text);
+}
+
 /* Brain drawer */
 
 .brain-drawer-scrim {

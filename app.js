@@ -4,6 +4,15 @@ const STORAGE_KEY = 'cycleCalendarData_v1';
 
 const COLOR_PRESETS = ['#c1567b', '#b23a6b', '#e08a6f', '#a97ca5', '#7c9473'];
 
+const GRADIENT_PRESETS = [
+  'linear-gradient(135deg, #f6d9e3, #c1567b)',
+  'linear-gradient(135deg, #d8e3f0, #7c93b8)',
+  'linear-gradient(135deg, #e8d9f5, #a97ca5)',
+  'linear-gradient(135deg, #fbe7c6, #e08a6f)',
+  'linear-gradient(135deg, #d9f0e3, #7c9473)',
+  'linear-gradient(135deg, #2a2a2a, #0c0c0c)'
+];
+
 function defaultData() {
   return {
     onboarded: false,
@@ -105,6 +114,18 @@ const state = {
   welcomeName: '',
   welcomeAccountType: null,
   previewingSharedHome: false,
+  groups: [],
+  groupsUnsub: null,
+  activeGroupId: null,
+  groupEvents: [],
+  groupEventsUnsub: null,
+  groupViewYear: null,
+  groupViewMonth: null,
+  groupActiveDayISO: null,
+  editingGroupEventId: null,
+  pendingCreateGroupColor: null,
+  pendingJoinGroupColor: null,
+  pendingJoinCode: null,
   welcomeCycleLength: 28,
   logPeriodSelectedDates: new Set(),
   logPeriodPickerYear: null,
@@ -1622,8 +1643,10 @@ function renderSharedHomeExitButton() {
 function showSharedHome() {
   state.previewingSharedHome = false;
   document.getElementById('app').classList.add('hidden');
+  document.getElementById('group-view-shell').classList.add('hidden');
   document.getElementById('shared-home-shell').classList.remove('hidden');
   renderSharedHomeExitButton();
+  startSharedHome();
 }
 
 // Lets a personal-dashboard user peek at the Shared Calendar Home shell
@@ -1632,13 +1655,302 @@ function showSharedHome() {
 function previewSharedHome() {
   state.previewingSharedHome = true;
   document.getElementById('app').classList.add('hidden');
+  document.getElementById('group-view-shell').classList.add('hidden');
   document.getElementById('shared-home-shell').classList.remove('hidden');
   renderSharedHomeExitButton();
+  startSharedHome();
 }
 
 function showPersonalApp() {
+  cleanupGroupSubscription();
+  stopSharedHome();
   document.getElementById('shared-home-shell').classList.add('hidden');
+  document.getElementById('group-view-shell').classList.add('hidden');
   document.getElementById('app').classList.remove('hidden');
+}
+
+// ---------- Shared calendar: groups dashboard ----------
+
+function startSharedHome() {
+  if (!state.user) return;
+  if (state.groupsUnsub) state.groupsUnsub();
+  state.groupsUnsub = window.CycleAuth.subscribeToUserGroups(state.user.uid, (groups) => {
+    state.groups = groups;
+    renderGroupsList();
+    if (state.activeGroupId) {
+      const active = groups.find(g => g.id === state.activeGroupId);
+      if (active) {
+        renderGroupViewHeader(active);
+        if (!document.getElementById('modal-group-settings').classList.contains('hidden')) {
+          openGroupSettingsModal();
+        }
+      }
+    }
+  });
+}
+
+function stopSharedHome() {
+  if (state.groupsUnsub) { state.groupsUnsub(); state.groupsUnsub = null; }
+}
+
+function renderGenericColorSwatches(containerId, selected) {
+  const container = document.getElementById(containerId);
+  container.innerHTML = COLOR_PRESETS.map(hex => `
+    <button type="button" class="color-swatch${hex === selected ? ' selected' : ''}" style="background:${hex}" data-color="${hex}" aria-label="Choose colour"></button>
+  `).join('');
+}
+
+function memberInitial(info) {
+  return (info && info.name ? info.name.trim().charAt(0).toUpperCase() : '') || '?';
+}
+
+function renderGroupsList() {
+  const list = document.getElementById('groups-list');
+  const emptyHint = document.getElementById('groups-empty-hint');
+  if (!state.groups.length) {
+    list.innerHTML = '';
+    emptyHint.classList.remove('hidden');
+    return;
+  }
+  emptyHint.classList.add('hidden');
+  list.innerHTML = state.groups.map(group => {
+    const memberInfo = group.memberInfo || {};
+    const avatars = (group.memberUids || []).slice(0, 5).map(uid => {
+      const info = memberInfo[uid] || {};
+      return `<span class="member-avatar" style="background:${info.color || '#999'}">${memberInitial(info)}</span>`;
+    }).join('');
+    return `
+      <button type="button" class="group-card" data-group="${group.id}">
+        <span class="group-card-name">${escapeHtml(group.name || 'Untitled group')}</span>
+        <span class="group-member-avatars">${avatars}</span>
+      </button>
+    `;
+  }).join('');
+
+  list.querySelectorAll('[data-group]').forEach(btn => {
+    btn.addEventListener('click', () => enterGroup(btn.dataset.group));
+  });
+}
+
+function extractGroupId(code) {
+  const trimmed = (code || '').trim();
+  if (!trimmed) return null;
+  try {
+    const url = new URL(trimmed);
+    const fromParam = url.searchParams.get('join');
+    if (fromParam) return fromParam;
+  } catch (e) {
+    // Not a full URL — fall through to treating it as a bare code/fragment.
+  }
+  const fragMatch = trimmed.match(/[?&]join=([^&\s]+)/);
+  if (fragMatch) return decodeURIComponent(fragMatch[1]);
+  return trimmed;
+}
+
+function maybeHandlePendingJoin() {
+  if (!state.pendingJoinCode) return;
+  const code = state.pendingJoinCode;
+  state.pendingJoinCode = null;
+  document.getElementById('join-group-code').value = code;
+  document.getElementById('join-group-error').textContent = '';
+  state.pendingJoinGroupColor = COLOR_PRESETS[0];
+  renderGenericColorSwatches('join-group-color-swatches', state.pendingJoinGroupColor);
+  showModal('modal-join-group');
+}
+
+// ---------- Shared calendar: inside a group ----------
+
+function cleanupGroupSubscription() {
+  if (state.groupEventsUnsub) { state.groupEventsUnsub(); state.groupEventsUnsub = null; }
+  state.activeGroupId = null;
+  state.groupEvents = [];
+}
+
+function exitGroup() {
+  cleanupGroupSubscription();
+  document.getElementById('group-view-shell').classList.add('hidden');
+  document.getElementById('shared-home-shell').classList.remove('hidden');
+}
+
+async function enterGroup(groupId) {
+  let group = state.groups.find(g => g.id === groupId);
+  if (!group) {
+    try { group = await window.CycleAuth.getGroup(groupId); } catch (e) { console.error('Failed to load group', e); }
+  }
+  if (!group) return;
+
+  state.activeGroupId = groupId;
+  const today = new Date();
+  state.groupViewYear = today.getFullYear();
+  state.groupViewMonth = today.getMonth();
+
+  if (state.groupEventsUnsub) state.groupEventsUnsub();
+  state.groupEvents = [];
+  state.groupEventsUnsub = window.CycleAuth.subscribeToGroupEvents(groupId, (events) => {
+    state.groupEvents = events;
+    renderGroupCalendar();
+    if (!document.getElementById('modal-group-day').classList.contains('hidden')) {
+      renderGroupDayEventsList(state.groupActiveDayISO);
+    }
+  });
+
+  renderGroupViewHeader(group);
+  renderGroupCalendar();
+
+  document.getElementById('shared-home-shell').classList.add('hidden');
+  document.getElementById('group-view-shell').classList.remove('hidden');
+}
+
+function renderGroupViewHeader(group) {
+  document.getElementById('group-view-name').textContent = group.name || 'Untitled group';
+
+  const avatarsEl = document.getElementById('group-member-avatars');
+  const memberInfo = group.memberInfo || {};
+  avatarsEl.innerHTML = (group.memberUids || []).map(uid => {
+    const info = memberInfo[uid] || {};
+    return `<span class="member-avatar" style="background:${info.color || '#999'}" title="${escapeHtml(info.name || '')}">${memberInitial(info)}</span>`;
+  }).join('');
+
+  const bg = document.getElementById('group-view-bg');
+  const background = group.background;
+  if (background && background.type === 'photo' && background.value) {
+    bg.style.background = `url(${background.value}) center/cover`;
+  } else if (background && background.type === 'gradient' && background.value) {
+    bg.style.background = background.value;
+  } else {
+    bg.style.background = 'none';
+  }
+}
+
+function groupEventsForDate(iso) {
+  return state.groupEvents
+    .filter(ev => ev.date === iso)
+    .sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'));
+}
+
+function renderGroupCalendar() {
+  const { groupViewYear, groupViewMonth } = state;
+  document.getElementById('group-month-label').textContent = formatMonthLabel(groupViewYear, groupViewMonth);
+  const grid = document.getElementById('group-calendar-grid');
+  grid.innerHTML = '';
+
+  const firstOfMonth = new Date(groupViewYear, groupViewMonth, 1);
+  const startWeekday = firstOfMonth.getDay();
+  const daysInMonth = new Date(groupViewYear, groupViewMonth + 1, 0).getDate();
+  const todayISO = toISO(new Date());
+
+  for (let i = 0; i < startWeekday; i++) {
+    const cell = document.createElement('div');
+    cell.className = 'square-cell empty';
+    grid.appendChild(cell);
+  }
+
+  for (let day = 1; day <= daysInMonth; day++) {
+    const iso = toISO(new Date(groupViewYear, groupViewMonth, day));
+    const cell = document.createElement('button');
+    cell.type = 'button';
+    cell.className = 'square-cell';
+    if (iso === todayISO) cell.classList.add('today');
+
+    const num = document.createElement('span');
+    num.className = 'square-num';
+    num.textContent = String(day);
+    cell.appendChild(num);
+
+    const dayEvents = groupEventsForDate(iso);
+    if (dayEvents.length) {
+      const peek = document.createElement('span');
+      peek.className = 'square-peek';
+      peek.style.color = dayEvents[0].color || 'var(--accent)';
+      peek.textContent = dayEvents.length === 1 ? dayEvents[0].title : `${dayEvents.length} plans`;
+      cell.appendChild(peek);
+    }
+
+    cell.addEventListener('click', () => openGroupDayModal(iso));
+    grid.appendChild(cell);
+  }
+}
+
+function resetGroupEventForm() {
+  state.editingGroupEventId = null;
+  document.getElementById('group-event-title').value = '';
+  document.getElementById('group-event-time').value = '';
+  document.getElementById('group-event-form-submit').textContent = 'Add';
+  document.getElementById('group-event-edit-actions').classList.add('hidden');
+}
+
+function renderGroupDayEventsList(iso) {
+  const list = document.getElementById('group-day-events-list');
+  const items = groupEventsForDate(iso);
+  if (!items.length) {
+    list.innerHTML = '<li class="inbox-empty">Nothing planned yet</li>';
+    return;
+  }
+  list.innerHTML = items.map(ev => `
+    <li data-edit-group-event="${ev.id}" style="cursor:pointer;">
+      <span style="width:8px;height:8px;border-radius:999px;background:${ev.color || 'var(--accent)'};flex-shrink:0;display:inline-block;"></span>
+      <span class="inbox-title">${ev.time ? `${ev.time} &middot; ` : ''}${escapeHtml(ev.title)}</span>
+    </li>
+  `).join('');
+  list.querySelectorAll('[data-edit-group-event]').forEach(li => {
+    li.addEventListener('click', () => startEditingGroupEvent(li.dataset.editGroupEvent));
+  });
+}
+
+function startEditingGroupEvent(id) {
+  const ev = state.groupEvents.find(e => e.id === id);
+  if (!ev) return;
+  state.editingGroupEventId = id;
+  document.getElementById('group-event-title').value = ev.title;
+  document.getElementById('group-event-time').value = ev.time || '';
+  document.getElementById('group-event-form-submit').textContent = 'Save';
+  document.getElementById('group-event-edit-actions').classList.remove('hidden');
+}
+
+function openGroupDayModal(iso) {
+  state.groupActiveDayISO = iso;
+  document.getElementById('group-day-modal-date').textContent = formatDayHeading(iso);
+  resetGroupEventForm();
+  renderGroupDayEventsList(iso);
+  showModal('modal-group-day');
+}
+
+function openGroupSettingsModal() {
+  const group = state.groups.find(g => g.id === state.activeGroupId);
+  if (!group) return;
+  document.getElementById('group-settings-name').textContent = group.name || 'Untitled group';
+  document.getElementById('group-invite-link').value = `${location.origin}${location.pathname}?join=${state.activeGroupId}`;
+  document.getElementById('invite-link-copied').classList.add('hidden');
+  renderGroupMembersList(group);
+
+  const myInfo = (group.memberInfo || {})[state.user.uid];
+  renderGenericColorSwatches('group-settings-color-swatches', (myInfo && myInfo.color) || COLOR_PRESETS[0]);
+
+  renderGradientSwatches(group);
+  showModal('modal-group-settings');
+}
+
+function renderGroupMembersList(group) {
+  const list = document.getElementById('group-members-list');
+  const memberInfo = group.memberInfo || {};
+  list.innerHTML = (group.memberUids || []).map(uid => {
+    const info = memberInfo[uid] || {};
+    return `
+      <div class="group-member-row">
+        <span class="member-avatar" style="background:${info.color || '#999'}">${memberInitial(info)}</span>
+        <span>${escapeHtml(info.name || 'Member')}${uid === state.user.uid ? ' (you)' : ''}</span>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderGradientSwatches(group) {
+  const container = document.getElementById('group-gradient-swatches');
+  const background = group.background;
+  const selected = background && background.type === 'gradient' ? background.value : null;
+  container.innerHTML = GRADIENT_PRESETS.map((g, i) => `
+    <button type="button" class="gradient-swatch${g === selected ? ' selected' : ''}" style="background:${g}" data-gradient-index="${i}" aria-label="Choose background"></button>
+  `).join('');
 }
 
 function showPendingScreen(kind) {
@@ -1786,6 +2098,12 @@ function init() {
   state.viewYear = today.getFullYear();
   state.viewMonth = today.getMonth();
 
+  const joinParam = new URLSearchParams(location.search).get('join');
+  if (joinParam) {
+    state.pendingJoinCode = joinParam;
+    history.replaceState({}, '', location.pathname);
+  }
+
   applyAccentColor();
   renderAllColorSwatches();
   renderAll();
@@ -1810,6 +2128,7 @@ function init() {
         hideModal('modal-onboarding');
         hideLoading();
         showSharedHome();
+        maybeHandlePendingJoin();
         return;
       }
 
@@ -1834,6 +2153,7 @@ function init() {
       renderAll();
       goToPage('today');
       hideLoading();
+      maybeHandlePendingJoin();
     } else {
       state.user = null;
       showPersonalApp();
@@ -2576,6 +2896,196 @@ function init() {
       return;
     }
     finishAccountCreation(() => window.CycleAuth.signInWithGoogle(), 'signup-error');
+  });
+
+  // ---------- Shared calendar: groups dashboard ----------
+
+  document.getElementById('btn-create-group').addEventListener('click', () => {
+    document.getElementById('create-group-name').value = '';
+    document.getElementById('create-group-error').textContent = '';
+    state.pendingCreateGroupColor = COLOR_PRESETS[0];
+    renderGenericColorSwatches('create-group-color-swatches', state.pendingCreateGroupColor);
+    showModal('modal-create-group');
+  });
+
+  document.getElementById('create-group-color-swatches').addEventListener('click', (e) => {
+    const btn = e.target.closest('.color-swatch');
+    if (!btn) return;
+    state.pendingCreateGroupColor = btn.dataset.color;
+    renderGenericColorSwatches('create-group-color-swatches', state.pendingCreateGroupColor);
+  });
+
+  document.getElementById('create-group-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = document.getElementById('create-group-name').value.trim();
+    if (!name) return;
+    const errorEl = document.getElementById('create-group-error');
+    errorEl.textContent = '';
+    try {
+      const myName = state.data.profile.name || state.user.email || 'Me';
+      const groupId = await window.CycleAuth.createGroup({
+        name,
+        ownerUid: state.user.uid,
+        memberUids: [state.user.uid],
+        memberInfo: { [state.user.uid]: { name: myName, color: state.pendingCreateGroupColor } },
+        background: { type: 'gradient', value: GRADIENT_PRESETS[0] },
+        createdAt: new Date().toISOString()
+      });
+      hideModal('modal-create-group');
+      await enterGroup(groupId);
+    } catch (err) {
+      console.error('Failed to create group', err);
+      errorEl.textContent = 'Something went wrong — try again.';
+    }
+  });
+
+  document.getElementById('btn-join-group').addEventListener('click', () => {
+    document.getElementById('join-group-code').value = '';
+    document.getElementById('join-group-error').textContent = '';
+    state.pendingJoinGroupColor = COLOR_PRESETS[0];
+    renderGenericColorSwatches('join-group-color-swatches', state.pendingJoinGroupColor);
+    showModal('modal-join-group');
+  });
+
+  document.getElementById('join-group-color-swatches').addEventListener('click', (e) => {
+    const btn = e.target.closest('.color-swatch');
+    if (!btn) return;
+    state.pendingJoinGroupColor = btn.dataset.color;
+    renderGenericColorSwatches('join-group-color-swatches', state.pendingJoinGroupColor);
+  });
+
+  document.getElementById('join-group-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errorEl = document.getElementById('join-group-error');
+    errorEl.textContent = '';
+    const groupId = extractGroupId(document.getElementById('join-group-code').value);
+    if (!groupId) { errorEl.textContent = "That link or code doesn't look right."; return; }
+    try {
+      const myName = state.data.profile.name || state.user.email || 'Me';
+      await window.CycleAuth.joinGroup(groupId, state.user.uid, { name: myName, color: state.pendingJoinGroupColor });
+      hideModal('modal-join-group');
+      await enterGroup(groupId);
+    } catch (err) {
+      console.error('Failed to join group', err);
+      errorEl.textContent = "Couldn't find that group — check the link and try again.";
+    }
+  });
+
+  // ---------- Shared calendar: inside a group ----------
+
+  document.getElementById('btn-group-back').addEventListener('click', () => {
+    exitGroup();
+  });
+
+  document.getElementById('btn-group-prev-month').addEventListener('click', () => {
+    state.groupViewMonth--;
+    if (state.groupViewMonth < 0) { state.groupViewMonth = 11; state.groupViewYear--; }
+    renderGroupCalendar();
+  });
+  document.getElementById('btn-group-next-month').addEventListener('click', () => {
+    state.groupViewMonth++;
+    if (state.groupViewMonth > 11) { state.groupViewMonth = 0; state.groupViewYear++; }
+    renderGroupCalendar();
+  });
+
+  document.getElementById('btn-group-add-event').addEventListener('click', () => {
+    openGroupDayModal(toISO(new Date()));
+  });
+
+  document.getElementById('group-event-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const title = document.getElementById('group-event-title').value.trim();
+    if (!title) return;
+    const time = document.getElementById('group-event-time').value || null;
+    const group = state.groups.find(g => g.id === state.activeGroupId);
+    const myInfo = group && group.memberInfo && group.memberInfo[state.user.uid];
+    const myColor = (myInfo && myInfo.color) || COLOR_PRESETS[0];
+
+    try {
+      if (state.editingGroupEventId) {
+        await window.CycleAuth.updateGroupEvent(state.activeGroupId, state.editingGroupEventId, { title, time });
+      } else {
+        await window.CycleAuth.addGroupEvent(state.activeGroupId, {
+          title,
+          time,
+          date: state.groupActiveDayISO,
+          authorUid: state.user.uid,
+          color: myColor,
+          createdAt: new Date().toISOString()
+        });
+      }
+      resetGroupEventForm();
+      renderGroupDayEventsList(state.groupActiveDayISO);
+    } catch (err) {
+      console.error('Failed to save group event', err);
+    }
+  });
+
+  document.getElementById('btn-delete-group-event').addEventListener('click', async () => {
+    if (!state.editingGroupEventId) return;
+    try {
+      await window.CycleAuth.deleteGroupEvent(state.activeGroupId, state.editingGroupEventId);
+    } catch (err) {
+      console.error('Failed to delete group event', err);
+    }
+    resetGroupEventForm();
+    renderGroupDayEventsList(state.groupActiveDayISO);
+  });
+
+  document.getElementById('btn-cancel-group-event-edit').addEventListener('click', () => {
+    resetGroupEventForm();
+  });
+
+  // ---------- Shared calendar: group settings (invite, members, colour, background) ----------
+
+  document.getElementById('btn-group-settings').addEventListener('click', () => {
+    openGroupSettingsModal();
+  });
+
+  document.getElementById('group-settings-color-swatches').addEventListener('click', async (e) => {
+    const btn = e.target.closest('.color-swatch');
+    if (!btn || !state.activeGroupId) return;
+    try {
+      await window.CycleAuth.updateGroup(state.activeGroupId, { [`memberInfo.${state.user.uid}.color`]: btn.dataset.color });
+    } catch (err) {
+      console.error('Failed to update your colour', err);
+    }
+  });
+
+  document.getElementById('group-gradient-swatches').addEventListener('click', async (e) => {
+    const btn = e.target.closest('.gradient-swatch');
+    if (!btn || !state.activeGroupId) return;
+    const value = GRADIENT_PRESETS[Number(btn.dataset.gradientIndex)];
+    try {
+      await window.CycleAuth.updateGroup(state.activeGroupId, { background: { type: 'gradient', value } });
+    } catch (err) {
+      console.error('Failed to update background', err);
+    }
+  });
+
+  document.getElementById('group-bg-photo-input').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file || !state.activeGroupId) return;
+    try {
+      const dataUrl = await compressImageFile(file, 900, 0.7);
+      await window.CycleAuth.updateGroup(state.activeGroupId, { background: { type: 'photo', value: dataUrl } });
+    } catch (err) {
+      console.error('Failed to update background photo', err);
+    }
+  });
+
+  document.getElementById('btn-copy-invite-link').addEventListener('click', async () => {
+    const input = document.getElementById('group-invite-link');
+    try {
+      await navigator.clipboard.writeText(input.value);
+    } catch (err) {
+      input.select();
+      document.execCommand('copy');
+    }
+    const copied = document.getElementById('invite-link-copied');
+    copied.classList.remove('hidden');
+    setTimeout(() => copied.classList.add('hidden'), 1800);
   });
 }
 

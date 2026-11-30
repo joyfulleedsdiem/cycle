@@ -13,7 +13,14 @@ import {
   doc,
   getDoc,
   setDoc,
-  deleteDoc
+  updateDoc,
+  deleteDoc,
+  collection,
+  addDoc,
+  onSnapshot,
+  query,
+  where,
+  arrayUnion
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -67,5 +74,56 @@ window.CycleAuth = {
       status: 'pending',
       requestedAt: new Date().toISOString()
     });
+  },
+
+  // Shared-calendar groups. Live-subscribes so new groups (and group edits
+  // made by other members) show up without a manual refresh. Returns an
+  // unsubscribe function.
+  subscribeToUserGroups(uid, callback) {
+    const q = query(collection(db, "groups"), where("memberUids", "array-contains", uid));
+    return onSnapshot(q, (snap) => {
+      callback(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+    }, (err) => {
+      console.error('Groups subscription failed', err);
+      callback([]);
+    });
+  },
+  async createGroup(data) {
+    const ref = doc(collection(db, "groups"));
+    await setDoc(ref, { ...data, id: ref.id });
+    return ref.id;
+  },
+  async getGroup(groupId) {
+    const snap = await getDoc(doc(db, "groups", groupId));
+    return snap.exists() ? snap.data() : null;
+  },
+  async joinGroup(groupId, uid, memberInfo) {
+    await updateDoc(doc(db, "groups", groupId), {
+      memberUids: arrayUnion(uid),
+      [`memberInfo.${uid}`]: memberInfo
+    });
+  },
+  async updateGroup(groupId, data) {
+    await updateDoc(doc(db, "groups", groupId), data);
+  },
+
+  // Shared-calendar events: live-subscribed per group so events another
+  // member adds show up immediately. Returns an unsubscribe function.
+  subscribeToGroupEvents(groupId, callback) {
+    return onSnapshot(collection(db, "groups", groupId, "events"), (snap) => {
+      callback(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+    }, (err) => {
+      console.error('Group events subscription failed', err);
+      callback([]);
+    });
+  },
+  async addGroupEvent(groupId, data) {
+    await addDoc(collection(db, "groups", groupId, "events"), data);
+  },
+  async updateGroupEvent(groupId, eventId, data) {
+    await updateDoc(doc(db, "groups", groupId, "events", eventId), data);
+  },
+  async deleteGroupEvent(groupId, eventId) {
+    await deleteDoc(doc(db, "groups", groupId, "events", eventId));
   }
 };

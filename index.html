@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Hanken+Grotesk:wght@400;500;600;700&display=swap" />
-  <link rel="stylesheet" href="styles.css?v=17" />
+  <link rel="stylesheet" href="styles.css?v=18" />
 </head>
 <body>
   <div id="app">
@@ -153,7 +153,7 @@
    </div>
   </div>
 
-  <!-- Shared Calendar Home: minimal placeholder shell for shared-type accounts. -->
+  <!-- Shared Calendar Home: groups dashboard for any account. -->
   <div id="shared-home-shell" class="hidden">
     <header class="home-topbar">
       <span class="wordmark">cycle.</span>
@@ -161,7 +161,136 @@
     </header>
     <p class="greet-eyebrow">Shared Calendar Home</p>
     <h1 class="greet-date">Your groups</h1>
-    <p class="hint">Creating and joining groups is coming very soon &mdash; check back shortly.</p>
+
+    <div id="groups-list" class="groups-list"></div>
+    <p id="groups-empty-hint" class="hint hidden">No groups yet &mdash; create one or join with a link.</p>
+
+    <div class="shared-home-actions">
+      <button type="button" id="btn-create-group" class="btn btn-accent btn-block">+ Create group</button>
+      <button type="button" id="btn-join-group" class="btn btn-ghost btn-block">Join with a link</button>
+    </div>
+  </div>
+
+  <!-- Group calendar: the shared view inside one group. -->
+  <div id="group-view-shell" class="hidden">
+    <div id="group-view-bg" class="group-view-bg"></div>
+
+    <header class="home-topbar group-topbar">
+      <button id="btn-group-back" class="icon-chip" title="Back to groups" aria-label="Back to groups">&#8592;</button>
+      <span id="group-view-name" class="wordmark"></span>
+      <div class="topbar-actions">
+        <div id="group-member-avatars" class="group-member-avatars"></div>
+        <button id="btn-group-settings" class="icon-chip" title="Group settings" aria-label="Group settings">&#9881;</button>
+      </div>
+    </header>
+
+    <nav class="month-nav">
+      <button type="button" id="btn-group-prev-month" class="btn-icon" aria-label="Previous month">&#8592;</button>
+      <span id="group-month-label" class="month-nav-center"></span>
+      <button type="button" id="btn-group-next-month" class="btn-icon" aria-label="Next month">&#8594;</button>
+    </nav>
+    <div class="weekday-row">
+      <span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span>
+    </div>
+    <div id="group-calendar-grid" class="squares-grid"></div>
+
+    <button type="button" id="btn-group-add-event" class="fab-add" aria-label="Add an event">+</button>
+  </div>
+
+  <!-- Create group modal -->
+  <div id="modal-create-group" class="modal-overlay hidden">
+    <div class="modal">
+      <button class="modal-close" data-close="modal-create-group" aria-label="Close">&times;</button>
+      <h2>Create a group</h2>
+      <form id="create-group-form">
+        <input type="text" id="create-group-name" placeholder="Group name" required maxlength="40" />
+        <div class="field-label">Your colour in this group</div>
+        <div id="create-group-color-swatches" class="color-swatches"></div>
+        <p id="create-group-error" class="hint error-text"></p>
+        <button type="submit" class="btn btn-accent btn-block">Create</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Join group modal -->
+  <div id="modal-join-group" class="modal-overlay hidden">
+    <div class="modal">
+      <button class="modal-close" data-close="modal-join-group" aria-label="Close">&times;</button>
+      <h2>Join a group</h2>
+      <p class="hint">Paste the link or code someone shared with you.</p>
+      <form id="join-group-form">
+        <input type="text" id="join-group-code" placeholder="Join link or code" required />
+        <div class="field-label">Your colour in this group</div>
+        <div id="join-group-color-swatches" class="color-swatches"></div>
+        <p id="join-group-error" class="hint error-text"></p>
+        <button type="submit" class="btn btn-accent btn-block">Join</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Group settings modal: invite link, members, your colour, background -->
+  <div id="modal-group-settings" class="modal-overlay hidden">
+    <div class="modal">
+      <button class="modal-close" data-close="modal-group-settings" aria-label="Close">&times;</button>
+      <h2 id="group-settings-name"></h2>
+
+      <div class="modal-section">
+        <div class="modal-section-header"><h3>Invite</h3></div>
+        <p class="hint">Share this link so others can join.</p>
+        <div class="invite-link-row">
+          <input type="text" id="group-invite-link" readonly />
+          <button type="button" id="btn-copy-invite-link" class="btn btn-ghost">Copy</button>
+        </div>
+        <p id="invite-link-copied" class="hint hidden">Copied!</p>
+      </div>
+
+      <div class="modal-section">
+        <div class="modal-section-header"><h3>Members</h3></div>
+        <div id="group-members-list" class="group-members-list"></div>
+      </div>
+
+      <div class="modal-section">
+        <div class="modal-section-header"><h3>Your colour</h3></div>
+        <div id="group-settings-color-swatches" class="color-swatches"></div>
+      </div>
+
+      <div class="modal-section">
+        <div class="modal-section-header"><h3>Background</h3></div>
+        <div id="group-gradient-swatches" class="gradient-swatches"></div>
+        <label class="btn btn-ghost btn-block group-photo-label">
+          Choose photo from camera roll
+          <input type="file" id="group-bg-photo-input" accept="image/*" class="hidden" />
+        </label>
+      </div>
+    </div>
+  </div>
+
+  <!-- Group day detail / add event modal -->
+  <div id="modal-group-day" class="modal-overlay hidden">
+    <div class="modal">
+      <button class="modal-close" data-close="modal-group-day" aria-label="Close">&times;</button>
+      <h2 id="group-day-modal-date"></h2>
+
+      <div class="modal-section">
+        <div class="modal-section-header">
+          <h3>Events</h3>
+        </div>
+        <ul id="group-day-events-list" class="bullet-list"></ul>
+
+        <form id="group-event-form" class="event-form-wrap">
+          <div class="event-form">
+            <input type="text" id="group-event-title" placeholder="Add an event..." required maxlength="140" />
+            <input type="time" id="group-event-time" />
+            <button type="submit" id="group-event-form-submit" class="btn btn-accent">Add</button>
+          </div>
+        </form>
+
+        <div class="edit-actions hidden" id="group-event-edit-actions">
+          <button type="button" id="btn-delete-group-event" class="btn btn-danger">Delete</button>
+          <button type="button" id="btn-cancel-group-event-edit" class="btn btn-ghost">Cancel edit</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- Day detail modal -->
@@ -561,6 +690,6 @@
   </div>
 
   <script type="module" src="firebase.js?v=1"></script>
-  <script src="app.js?v=31"></script>
+  <script src="app.js?v=32"></script>
 </body>
 </html>
