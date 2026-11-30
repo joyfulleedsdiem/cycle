@@ -125,5 +125,22 @@ window.CycleAuth = {
   },
   async deleteGroupEvent(groupId, eventId) {
     await deleteDoc(doc(db, "groups", groupId, "events", eventId));
+  },
+
+  // Shared-calendar notes: a free-text board for the group, same
+  // live-subscribe pattern as events.
+  subscribeToGroupNotes(groupId, callback) {
+    return onSnapshot(collection(db, "groups", groupId, "notes"), (snap) => {
+      callback(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+    }, (err) => {
+      console.error('Group notes subscription failed', err);
+      callback([]);
+    });
+  },
+  async addGroupNote(groupId, data) {
+    await addDoc(collection(db, "groups", groupId, "notes"), data);
+  },
+  async deleteGroupNote(groupId, noteId) {
+    await deleteDoc(doc(db, "groups", groupId, "notes", noteId));
   }
 };

@@ -6,11 +6,11 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <title>Cycle Calendar</title>
+  <title>Sycle Calendar</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Hanken+Grotesk:wght@400;500;600;700&display=swap" />
-  <link rel="stylesheet" href="styles.css?v=18" />
+  <link rel="stylesheet" href="styles.css?v=19" />
 </head>
 <body>
   <div id="app">
@@ -19,7 +19,7 @@
 
     <div class="pager-page" id="page-today">
       <header class="home-topbar">
-        <span class="wordmark">cycle.</span>
+        <span class="wordmark">sycle.</span>
         <button id="btn-home-settings" class="icon-chip" title="Settings" aria-label="Settings">&#9881;</button>
       </header>
 
@@ -54,7 +54,7 @@
 
     <header class="topbar">
       <button id="btn-back-today" class="icon-chip" title="Today" aria-label="Back to today">&#8592;</button>
-      <h1 class="app-title">cycle.</h1>
+      <h1 class="app-title">sycle.</h1>
       <div class="topbar-actions">
         <button id="btn-expand-view" class="icon-chip" title="Squares view" aria-label="Change calendar view">&#10530;</button>
         <div class="topbar-menu-wrap">
@@ -156,7 +156,7 @@
   <!-- Shared Calendar Home: groups dashboard for any account. -->
   <div id="shared-home-shell" class="hidden">
     <header class="home-topbar">
-      <span class="wordmark">cycle.</span>
+      <span class="wordmark">sycle.</span>
       <button id="btn-shared-logout" class="icon-chip" title="Log out" aria-label="Log out">&#9881;</button>
     </header>
     <p class="greet-eyebrow">Shared Calendar Home</p>
@@ -194,6 +194,20 @@
     </div>
     <div id="group-calendar-grid" class="squares-grid"></div>
 
+    <section class="group-notes-section">
+      <div class="modal-section-header">
+        <h3>Shared notes</h3>
+      </div>
+      <ul id="group-notes-list" class="bullet-list"></ul>
+      <form id="group-notes-form" class="event-form-wrap">
+        <div class="event-form">
+          <input type="text" id="group-notes-input" placeholder="Add a note for the group..." maxlength="280" />
+          <button type="submit" class="btn btn-accent">Add</button>
+        </div>
+      </form>
+    </section>
+
+    <button type="button" id="btn-group-add-recurring" class="fab-recurring">+ Recurring</button>
     <button type="button" id="btn-group-add-event" class="fab-add" aria-label="Add an event">+</button>
   </div>
 
@@ -290,6 +304,30 @@
           <button type="button" id="btn-cancel-group-event-edit" class="btn btn-ghost">Cancel edit</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Group recurring-event shortcut: name it once, tap the days it applies to. -->
+  <div id="modal-group-recurring" class="modal-overlay hidden">
+    <div class="modal">
+      <button class="modal-close" data-close="modal-group-recurring" aria-label="Close">&times;</button>
+      <h2>Recurring event</h2>
+      <form id="group-recurring-form">
+        <input type="text" id="group-recurring-title" placeholder="e.g. In London" required maxlength="140" />
+        <div class="mini-calendar">
+          <nav class="month-nav">
+            <button type="button" id="btn-group-recurring-prev-month" class="btn-icon" aria-label="Previous month">&#8592;</button>
+            <span id="group-recurring-picker-label" class="month-nav-center"></span>
+            <button type="button" id="btn-group-recurring-next-month" class="btn-icon" aria-label="Next month">&#8594;</button>
+          </nav>
+          <div class="weekday-row">
+            <span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span>
+          </div>
+          <div id="group-recurring-calendar-grid" class="calendar-grid"></div>
+        </div>
+        <p id="group-recurring-selection-summary" class="hint" style="text-align:center;"></p>
+        <button type="submit" class="btn btn-accent btn-block">Create</button>
+      </form>
     </div>
   </div>
 
@@ -690,6 +728,6 @@
   </div>
 
   <script type="module" src="firebase.js?v=1"></script>
-  <script src="app.js?v=32"></script>
+  <script src="app.js?v=33"></script>
 </body>
 </html>

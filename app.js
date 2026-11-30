@@ -126,6 +126,11 @@ const state = {
   pendingCreateGroupColor: null,
   pendingJoinGroupColor: null,
   pendingJoinCode: null,
+  groupNotes: [],
+  groupNotesUnsub: null,
+  groupRecurringDates: new Set(),
+  groupRecurringPickerYear: null,
+  groupRecurringPickerMonth: null,
   welcomeCycleLength: 28,
   logPeriodSelectedDates: new Set(),
   logPeriodPickerYear: null,
@@ -1762,8 +1767,10 @@ function maybeHandlePendingJoin() {
 
 function cleanupGroupSubscription() {
   if (state.groupEventsUnsub) { state.groupEventsUnsub(); state.groupEventsUnsub = null; }
+  if (state.groupNotesUnsub) { state.groupNotesUnsub(); state.groupNotesUnsub = null; }
   state.activeGroupId = null;
   state.groupEvents = [];
+  state.groupNotes = [];
 }
 
 function exitGroup() {
@@ -1794,8 +1801,16 @@ async function enterGroup(groupId) {
     }
   });
 
+  if (state.groupNotesUnsub) state.groupNotesUnsub();
+  state.groupNotes = [];
+  state.groupNotesUnsub = window.CycleAuth.subscribeToGroupNotes(groupId, (notes) => {
+    state.groupNotes = notes;
+    renderGroupNotes();
+  });
+
   renderGroupViewHeader(group);
   renderGroupCalendar();
+  renderGroupNotes();
 
   document.getElementById('shared-home-shell').classList.add('hidden');
   document.getElementById('group-view-shell').classList.remove('hidden');
@@ -1951,6 +1966,100 @@ function renderGradientSwatches(group) {
   container.innerHTML = GRADIENT_PRESETS.map((g, i) => `
     <button type="button" class="gradient-swatch${g === selected ? ' selected' : ''}" style="background:${g}" data-gradient-index="${i}" aria-label="Choose background"></button>
   `).join('');
+}
+
+// ---------- Shared calendar: notes board ----------
+
+function renderGroupNotes() {
+  const list = document.getElementById('group-notes-list');
+  if (!state.groupNotes.length) {
+    list.innerHTML = '<li class="inbox-empty">No notes yet</li>';
+    return;
+  }
+  const sorted = [...state.groupNotes].sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
+  list.innerHTML = sorted.map(note => `
+    <li data-note="${note.id}">
+      <span style="width:8px;height:8px;border-radius:999px;background:${note.color || 'var(--accent)'};flex-shrink:0;display:inline-block;"></span>
+      <span class="inbox-title">${escapeHtml(note.text || '')}</span>
+      <button data-delete-note="${note.id}" title="Delete" aria-label="Delete">&times;</button>
+    </li>
+  `).join('');
+  list.querySelectorAll('[data-delete-note]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      window.CycleAuth.deleteGroupNote(state.activeGroupId, btn.dataset.deleteNote).catch(err => {
+        console.error('Failed to delete note', err);
+      });
+    });
+  });
+}
+
+// ---------- Shared calendar: recurring-event shortcut (pick arbitrary days) ----------
+
+// A plain multi-select day grid with no cycle/phase styling — unlike
+// renderDatePickerGrid, this must never show personal health data since
+// it's used inside a shared group.
+function renderGroupDatePickerGrid(gridEl, year, month, selectedDates, onDayClick) {
+  gridEl.innerHTML = '';
+  const firstOfMonth = new Date(year, month, 1);
+  const startWeekday = firstOfMonth.getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const todayISO = toISO(new Date());
+
+  for (let i = 0; i < startWeekday; i++) {
+    const cell = document.createElement('div');
+    cell.className = 'day-cell empty';
+    gridEl.appendChild(cell);
+  }
+
+  for (let day = 1; day <= daysInMonth; day++) {
+    const iso = toISO(new Date(year, month, day));
+    const cell = document.createElement('button');
+    cell.type = 'button';
+    cell.className = 'day-cell';
+    if (iso === todayISO) cell.classList.add('today');
+    if (selectedDates.has(iso)) cell.classList.add('selected');
+
+    const circle = document.createElement('div');
+    circle.className = 'day-num-circle';
+    circle.textContent = String(day);
+    cell.appendChild(circle);
+
+    cell.addEventListener('click', () => onDayClick(iso));
+    gridEl.appendChild(cell);
+  }
+}
+
+function renderGroupRecurringPicker() {
+  document.getElementById('group-recurring-picker-label').textContent = formatMonthLabel(state.groupRecurringPickerYear, state.groupRecurringPickerMonth);
+  renderGroupDatePickerGrid(
+    document.getElementById('group-recurring-calendar-grid'),
+    state.groupRecurringPickerYear,
+    state.groupRecurringPickerMonth,
+    state.groupRecurringDates,
+    (iso) => {
+      if (state.groupRecurringDates.has(iso)) state.groupRecurringDates.delete(iso);
+      else state.groupRecurringDates.add(iso);
+      renderGroupRecurringPicker();
+      renderGroupRecurringSelectionSummary();
+    }
+  );
+}
+
+function renderGroupRecurringSelectionSummary() {
+  const n = state.groupRecurringDates.size;
+  document.getElementById('group-recurring-selection-summary').textContent = n
+    ? `${n} day${n === 1 ? '' : 's'} selected`
+    : 'Tap the days this applies to';
+}
+
+function openGroupRecurringModal() {
+  document.getElementById('group-recurring-title').value = '';
+  state.groupRecurringDates = new Set();
+  state.groupRecurringPickerYear = state.groupViewYear;
+  state.groupRecurringPickerMonth = state.groupViewMonth;
+  renderGroupRecurringPicker();
+  renderGroupRecurringSelectionSummary();
+  showModal('modal-group-recurring');
 }
 
 function showPendingScreen(kind) {
@@ -3086,6 +3195,68 @@ function init() {
     const copied = document.getElementById('invite-link-copied');
     copied.classList.remove('hidden');
     setTimeout(() => copied.classList.add('hidden'), 1800);
+  });
+
+  // ---------- Shared calendar: recurring-event shortcut ----------
+
+  document.getElementById('btn-group-add-recurring').addEventListener('click', () => {
+    openGroupRecurringModal();
+  });
+
+  document.getElementById('btn-group-recurring-prev-month').addEventListener('click', () => {
+    state.groupRecurringPickerMonth--;
+    if (state.groupRecurringPickerMonth < 0) { state.groupRecurringPickerMonth = 11; state.groupRecurringPickerYear--; }
+    renderGroupRecurringPicker();
+  });
+  document.getElementById('btn-group-recurring-next-month').addEventListener('click', () => {
+    state.groupRecurringPickerMonth++;
+    if (state.groupRecurringPickerMonth > 11) { state.groupRecurringPickerMonth = 0; state.groupRecurringPickerYear++; }
+    renderGroupRecurringPicker();
+  });
+
+  document.getElementById('group-recurring-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const title = document.getElementById('group-recurring-title').value.trim();
+    if (!title || !state.groupRecurringDates.size) return;
+    const group = state.groups.find(g => g.id === state.activeGroupId);
+    const myInfo = group && group.memberInfo && group.memberInfo[state.user.uid];
+    const myColor = (myInfo && myInfo.color) || COLOR_PRESETS[0];
+    try {
+      await Promise.all([...state.groupRecurringDates].map(iso => window.CycleAuth.addGroupEvent(state.activeGroupId, {
+        title,
+        time: null,
+        date: iso,
+        authorUid: state.user.uid,
+        color: myColor,
+        createdAt: new Date().toISOString()
+      })));
+      hideModal('modal-group-recurring');
+    } catch (err) {
+      console.error('Failed to create recurring event', err);
+    }
+  });
+
+  // ---------- Shared calendar: notes board ----------
+
+  document.getElementById('group-notes-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const input = document.getElementById('group-notes-input');
+    const text = input.value.trim();
+    if (!text || !state.activeGroupId) return;
+    const group = state.groups.find(g => g.id === state.activeGroupId);
+    const myInfo = group && group.memberInfo && group.memberInfo[state.user.uid];
+    const myColor = (myInfo && myInfo.color) || COLOR_PRESETS[0];
+    try {
+      await window.CycleAuth.addGroupNote(state.activeGroupId, {
+        text,
+        authorUid: state.user.uid,
+        color: myColor,
+        createdAt: new Date().toISOString()
+      });
+      input.value = '';
+    } catch (err) {
+      console.error('Failed to add note', err);
+    }
   });
 }
 
